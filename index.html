@@ -1,0 +1,1076 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bumper Banner Crop</title>
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body>
+
+<div id="topbar">
+  <div class="logo">▧ BUMPER BANNER CROP</div>
+  <div class="tsep"></div>
+  <div class="tinfo" id="srcinfo">NO SOURCE LOADED</div>
+  <button class="btn" onclick="document.getElementById('fi-zip').click()">↑ IMPORT ZIP</button>
+  <button class="btn" onclick="exportZip()">↓ EXPORT ZIP</button>
+  <button class="btn a" onclick="exportAll()">↓ EXPORT 3200×900</button>
+</div>
+
+<div id="ws">
+  <aside id="sb">
+
+    <div class="sb-section" style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
+      <div class="ph">LAYERS
+        <button class="add-btn" onclick="document.getElementById('fi-layer').click()">+ ADD LAYER</button>
+      </div>
+      <div id="layer-list" role="listbox" aria-label="Layers" aria-multiselectable="false"></div>
+    </div>
+
+    <div class="sb-section">
+      <div class="ph">OVERLAYS</div>
+      <div class="trow">
+        <label id="lbl-nav" for="tog-nav">Nav band (44px)</label>
+        <div class="tog on" id="tog-nav" role="switch" aria-checked="true" aria-labelledby="lbl-nav"
+             tabindex="0" onclick="togOpt('nav')"
+             onkeydown="if(event.key===' '||event.key==='Enter'){togOpt('nav');event.preventDefault()}"></div>
+      </div>
+      <div class="trow">
+        <label id="lbl-icon" for="tog-icon">Icon zone</label>
+        <div class="tog on" id="tog-icon" role="switch" aria-checked="true" aria-labelledby="lbl-icon"
+             tabindex="0" onclick="togOpt('icon')"
+             onkeydown="if(event.key===' '||event.key==='Enter'){togOpt('icon');event.preventDefault()}"></div>
+      </div>
+      <div class="trow">
+        <label id="lbl-grad" for="tog-grad">Site gradients</label>
+        <div class="tog" id="tog-grad" role="switch" aria-checked="false" aria-labelledby="lbl-grad"
+             tabindex="0" onclick="togOpt('grad')"
+             onkeydown="if(event.key===' '||event.key==='Enter'){togOpt('grad');event.preventDefault()}"></div>
+      </div>
+    </div>
+
+    <div class="sb-section" id="howto-panel">
+      <div class="ph" style="cursor:pointer;user-select:none" onclick="toggleHowTo()"
+           tabindex="0" onkeydown="if(event.key===' '||event.key==='Enter'){toggleHowTo();event.preventDefault()}"
+           aria-expanded="false" id="howto-ph">
+        HOW TO USE <span id="howto-arrow" style="color:var(--b3);font-size:8px">▼</span>
+      </div>
+      <div id="howto-body" style="display:none;padding:10px 12px;font-size:8px;color:var(--dim);line-height:1.9;letter-spacing:.04em;border-top:1px solid var(--b1)" role="region" aria-labelledby="howto-ph">
+        <b style="color:var(--txt)">BACKGROUND LAYER</b><br>
+        Click the Background row in Layers to upload. Click again to replace.<br><br>
+        <b style="color:var(--txt)">ADD LAYERS</b><br>
+        Click + ADD LAYER or drag &amp; drop images onto any canvas.<br><br>
+        <b style="color:var(--txt)">REPOSITION</b><br>
+        Drag in any viewport to pan the background. Drag a layer image to move it. All viewports stay in sync.<br><br>
+        <b style="color:var(--txt)">GROUPS</b><br>
+        Use the dropdown on each layer row to assign a group (1–10). Grouped layers move together when dragged.<br><br>
+        <b style="color:var(--txt)">VISIBILITY</b><br>
+        Click ● on any layer to show/hide it. Hidden layers are still included in Export ZIP.<br><br>
+        <b style="color:var(--txt)">EXPORT 3200×900</b><br>
+        Composites all visible layers into one PNG.<br><br>
+        <b style="color:var(--txt)">EXPORT ZIP</b><br>
+        Saves every layer (visible + hidden) as individual PNGs plus a manifest.json. Named BG_timestamp and L1_timestamp, L2_timestamp, etc.<br><br>
+        <b style="color:var(--txt)">IMPORT ZIP</b><br>
+        Loads a previously exported ZIP, restoring all layers, positions, groups, and visibility.
+      </div>
+    </div>
+
+  </aside>
+
+  <main id="main">
+    <div class="panel-container">
+      <div class="panel" id="panel-source">
+        <canvas id="srcc" role="img" aria-label="Source view: full 3200×900 banner with crop overlays"></canvas>
+      </div>
+      <div class="panel" id="panel-desktop">
+        <canvas id="cc-desk" role="img" aria-label="Desktop crop preview: 1920×344"></canvas>
+      </div>
+      <div class="panel" id="panel-mobile">
+        <canvas id="cc-mob" role="img" aria-label="Mobile crop preview: 390×212"></canvas>
+      </div>
+    </div>
+  </main>
+</div>
+
+<input type="file" id="fi-banner" accept="image/*" onchange="loadBanner(this)">
+<input type="file" id="fi-layer" accept="image/*" onchange="loadLayer(this)" multiple>
+<input type="file" id="fi-zip" accept=".zip" onchange="importZip(this)">
+
+<script>
+// ════════════════════════════════════════════════════════════════
+// CONSTANTS
+// ════════════════════════════════════════════════════════════════
+const SRC_W = 3200, SRC_H = 900;
+// Group colors 1-10 (match CSS vars --g1…--g10)
+const DOCK_COLORS = {
+  1:'#ff6b6b',2:'#4ecdc4',3:'#ffe66d',4:'#a8e6cf',5:'#c3b1e1',
+  6:'#ffb347',7:'#87ceeb',8:'#ff9aa2',9:'#b5ead7',10:'#ffdac1'
+};
+const VIEWS = {
+  desktop: { cW:3200, cH:900, posX:50, posY:10, defX:50, defY:10  },
+  mobile:  { cW:3200, cH:900, posX:50, posY:50, defX:50, defY:50  }
+};
+const OPTS = { nav:true, icon:true, grad:false };
+
+// ════════════════════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════════════════════
+let layers = [];  // [{id,name,type,visible,img,srcX,srcY,srcW,srcH,dockGroup}]
+let nextId = 1;
+let selId  = null;
+let drag   = null;
+/*
+  drag = {
+    target: 'layer' | 'bannerCrop',
+    key?: 'desktop'|'mobile',           // for bannerCrop
+    layerId?: number,                   // lead layer being dragged
+    movers: [{id,startX,startY}],       // all layers that move (dock group)
+    sx, sy,                             // start client mouse pos
+    srcPerPxX, srcPerPxY,               // conversion: display-px → source-px
+    // for bannerCrop:
+    startPosX, startPosY, ovX, ovY,
+    dsx, dsy                            // display-to-source scale for crop
+  }
+*/
+
+// Banner layer is always layers[0]
+function bannerLayer(){ return layers.find(l => l.type === 'banner') }
+
+// ════════════════════════════════════════════════════════════════
+// CORE MATH — CSS object-cover
+// ════════════════════════════════════════════════════════════════
+function computeCrop(cW, cH, posX, posY) {
+  const scale   = Math.max(cW/SRC_W, cH/SRC_H);
+  const scaledW = SRC_W*scale, scaledH = SRC_H*scale;
+  const ovX = Math.max(0, scaledW - cW);
+  const ovY = Math.max(0, scaledH - cH);
+  const x   = (ovX * posX / 100) / scale;
+  const y   = (ovY * posY / 100) / scale;
+  return { x, y, w:cW/scale, h:cH/scale, scale, ovX, ovY };
+}
+
+// ════════════════════════════════════════════════════════════════
+// RENDER
+// ════════════════════════════════════════════════════════════════
+function renderAll() {
+  renderSource();
+  renderCrop('desktop');
+  renderCrop('mobile');
+}
+
+// ── Source view ──────────────────────────────────────────────────
+function renderSource() {
+  const cvs = document.getElementById('srcc');
+  const ctx = cvs.getContext('2d');
+  const W = cvs.width, H = cvs.height;
+  const scX = W/SRC_W, scY = H/SRC_H;
+  ctx.clearRect(0,0,W,H);
+
+  // Composite visible layers at source positions
+  compositeLayers(ctx, 0, 0, SRC_W, SRC_H, W, H);
+
+  // Desktop icon zone — shown on source (ultra-wide) panel so the full 32:9 context is visible.
+  // Position derives from the desktop crop math so it tracks vertical panning correctly.
+  // Reference: max-w-screen-xl (1280px) centered in 1920px = 320px left margin, xl:px-0, pb-[46px], size-24 (96×96)
+  if (OPTS.icon) {
+    const dc = computeCrop(1920, 344, VIEWS.desktop.posX, VIEWS.desktop.posY);
+    // Convert from 1920×344 crop space → source pixel space → display pixel space
+    const iSrcX = dc.x + 320 / dc.scale;
+    const iSrcY = dc.y + (344 - 46 - 96) / dc.scale;
+    const iSrcW = 96 / dc.scale;
+    const iSrcH = 96 / dc.scale;
+    iconZone(ctx, iSrcX * scX, iSrcY * scY, iSrcW * scX, iSrcH * scY, 'desktop');
+  }
+
+  // Draw selected layer highlight
+  const sel = layers.find(l => l.id === selId);
+  if (sel && sel.type !== 'banner') {
+    const rx=sel.srcX*scX, ry=sel.srcY*scY, rw=sel.srcW*scX, rh=sel.srcH*scY;
+    ctx.strokeStyle = '#b6ff4e';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4,3]);
+    ctx.strokeRect(rx+.75, ry+.75, rw-1.5, rh-1.5);
+    ctx.setLineDash([]);
+    // dock group members
+    if (sel.dockGroup) {
+      for (const l of layers) {
+        if (l.id === selId || l.dockGroup !== sel.dockGroup || l.type === 'banner') continue;
+        const lx=l.srcX*scX, ly=l.srcY*scY, lw=l.srcW*scX, lh=l.srcH*scY;
+        ctx.strokeStyle = DOCK_COLORS[l.dockGroup] + 'cc';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3,3]);
+        ctx.strokeRect(lx+.5, ly+.5, lw-1, lh-1);
+        ctx.setLineDash([]);
+      }
+    }
+  }
+}
+
+// ── Crop view ────────────────────────────────────────────────────
+function renderCrop(key) {
+  const isD = key === 'desktop';
+  const cvs = document.getElementById(isD ? 'cc-desk' : 'cc-mob');
+  const v = VIEWS[key];
+  const actualCropW = isD ? 1920 : 390;
+  const actualCropH = isD ? 344 : 212;
+  const c = computeCrop(actualCropW, actualCropH, v.posX, v.posY);
+  const W = cvs.width, H = cvs.height;
+  const ctx = cvs.getContext('2d');
+  ctx.clearRect(0,0,W,H);
+
+  // Render full 32:9 canvas (3200×900 scaled to viewport)
+  const bl = bannerLayer();
+  if (!bl || !bl.visible || !bl.img) {
+    checker(ctx,W,H,'#0f0f14','#0a0a0f');
+    ctx.fillStyle='#2a2a3a'; ctx.font='10px "JetBrains Mono"';
+    ctx.fillText('NO BANNER', W/2-33, H/2+4);
+  }
+
+  // Composite full 3200×900 layers
+  compositeLayers(ctx, 0, 0, SRC_W, SRC_H, W, H);
+
+  // Calculate crop overlay position and size in viewport coordinates
+  const cropScaleX = W / SRC_W;
+  const cropScaleY = H / SRC_H;
+  const cropX = c.x * cropScaleX;
+  const cropY = c.y * cropScaleY;
+  const cropW = c.w * cropScaleX;
+  const cropH = c.h * cropScaleY;
+  
+  // Darken everything outside the crop area
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.fillRect(0, 0, W, H);
+  
+  // Clear the crop area to show the full canvas
+  ctx.clearRect(cropX, cropY, cropW, cropH);
+  
+  // Redraw layers inside the crop area
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(cropX, cropY, cropW, cropH);
+  ctx.clip();
+  compositeLayers(ctx, 0, 0, SRC_W, SRC_H, W, H);
+  ctx.restore();
+
+  // Crop border
+  ctx.strokeStyle = isD ? '#4f9eff' : '#ff7040';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([]);
+  ctx.strokeRect(cropX, cropY, cropW, cropH);
+
+  // Crop label
+  ctx.fillStyle = isD ? '#4f9eff' : '#ff7040';
+  ctx.font = 'bold 12px "JetBrains Mono"';
+  ctx.fillText(`${isD ? 'DESKTOP' : 'MOBILE'} (${actualCropW}×${actualCropH})`, cropX + 4, cropY + 15);
+
+  // Site gradients (only within crop area)
+  if (OPTS.grad && isD) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cropX, cropY, cropW, cropH);
+    ctx.clip();
+    
+    const gt=ctx.createLinearGradient(0,0,0,H);
+    gt.addColorStop(0,'rgba(0,0,0,.6)');gt.addColorStop(.3,'rgba(0,0,0,.15)');gt.addColorStop(.58,'rgba(0,0,0,0)');
+    ctx.fillStyle=gt; ctx.fillRect(0,0,W,H);
+    const gb=ctx.createLinearGradient(0,H,0,0);
+    gb.addColorStop(0,'rgba(0,0,0,.6)');gb.addColorStop(.4,'rgba(0,0,0,.19)');gb.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.fillStyle=gb; ctx.fillRect(0,0,W,H);
+    
+    ctx.restore();
+  }
+
+  // Icon zones (positioned relative to crop area)
+  if (OPTS.icon) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cropX, cropY, cropW, cropH);
+    ctx.clip();
+    
+    if (isD) {
+      // Desktop: 320px from left edge of 1920px crop, 46px bottom padding, 96px icon
+      const iconX = cropX + (320/1920) * cropW;
+      const iconY = cropY + cropH - ((46+96)/344) * cropH; // From bottom
+      const iconW = (96/1920) * cropW;
+      const iconH = (96/344) * cropH;
+      iconZone(ctx, iconX, iconY, iconW, iconH, 'desktop');
+    } else {
+      // Mobile: 96×96, 12px from left edge of 390px crop, 16px bottom padding
+      const iconX = cropX + (12/390) * cropW;
+      const iconY = cropY + cropH - ((16+96)/212) * cropH; // from bottom
+      const iconW = (96/390) * cropW;
+      const iconH = (96/212) * cropH;
+      iconZone(ctx, iconX, iconY, iconW, iconH, 'mobile');
+    }
+    
+    ctx.restore();
+  }
+
+  // Nav overlap (only within crop area)
+  if (OPTS.nav && isD) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cropX, cropY, cropW, cropH);
+    ctx.clip();
+    
+    // Nav band: 44px in the 344px desktop crop, anchored to the crop top edge
+    const navH = (44/344) * cropH;
+    ctx.fillStyle='rgba(0,0,0,.52)'; ctx.fillRect(0, cropY, W, navH);
+    ctx.strokeStyle='rgba(79,158,255,.5)'; ctx.lineWidth=1; ctx.setLineDash([4,4]);
+    ctx.beginPath(); ctx.moveTo(0, cropY+navH); ctx.lineTo(W, cropY+navH); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle='rgba(79,158,255,.6)'; ctx.font='10px "JetBrains Mono"';
+    ctx.fillText('NAV 44px', cropX+4, cropY+navH-3);
+    
+    ctx.restore();
+  }
+
+  // Selected layer highlight (only within crop area)
+  const sel = layers.find(l => l.id === selId);
+  if (sel && sel.type !== 'banner') {
+    const ix=sel.srcX*cropScaleX, iy=sel.srcY*cropScaleY;
+    const iw=sel.srcW*cropScaleX, ih=sel.srcH*cropScaleY;
+    
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cropX, cropY, cropW, cropH);
+    ctx.clip();
+    
+    ctx.strokeStyle='#b6ff4e'; ctx.lineWidth=1.5; ctx.setLineDash([4,3]);
+    ctx.strokeRect(ix+.75, iy+.75, iw-1.5, ih-1.5); ctx.setLineDash([]);
+    
+    ctx.restore();
+  }
+}
+
+// ── Composite visible layers into a destination rect ─────────────
+function compositeLayers(ctx, srcX, srcY, srcW, srcH, dW, dH) {
+  for (const l of layers) {
+    if (!l.visible) continue;
+    if (l.type === 'banner') {
+      if (l.img) ctx.drawImage(l.img, srcX, srcY, srcW, srcH, 0, 0, dW, dH);
+      else checker(ctx, dW, dH, '#111118', '#0d0d12');
+    } else {
+      const ix = (l.srcX-srcX)*(dW/srcW);
+      const iy = (l.srcY-srcY)*(dH/srcH);
+      const iw = l.srcW*(dW/srcW);
+      const ih = l.srcH*(dH/srcH);
+      if (l.img) ctx.drawImage(l.img, ix, iy, iw, ih);
+      else placeholder(ctx, ix, iy, iw, ih);
+    }
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// DRAG
+// ════════════════════════════════════════════════════════════════
+function hitTest(srcMx, srcMy) {
+  // Iterate top-to-bottom. Transparent pixels fall through to the layer below.
+  // Grouped layers are handled by startLayerDrag collecting all group members.
+  for (let i = layers.length-1; i >= 0; i--) {
+    const l = layers[i];
+    if (!l.visible || l.type === 'banner') continue;
+    // Bounding-box pre-check
+    if (srcMx < l.srcX || srcMx > l.srcX + l.srcW ||
+        srcMy < l.srcY || srcMy > l.srcY + l.srcH) continue;
+    // No image or no hit canvas — treat entire bbox as solid
+    if (!l.img || !l._hitCtx) return l;
+    // Map source coordinate → image pixel coordinate
+    const ix = Math.floor((srcMx - l.srcX) * (l.img.naturalWidth  / l.srcW));
+    const iy = Math.floor((srcMy - l.srcY) * (l.img.naturalHeight / l.srcH));
+    if (ix < 0 || iy < 0 || ix >= l.img.naturalWidth || iy >= l.img.naturalHeight) continue;
+    try {
+      const alpha = l._hitCtx.getImageData(ix, iy, 1, 1).data[3];
+      if (alpha > 8) return l; // threshold avoids near-transparent fringe pixels
+    } catch(e) {
+      return l; // security error — accept bbox hit
+    }
+    // alpha ≤ 8 → transparent, fall through to layer below
+  }
+  return null;
+}
+
+function startLayerDrag(layerId, clientX, clientY, srcPerPxX, srcPerPxY) {
+  const lead = layers.find(l => l.id === layerId);
+  if (!lead) return false;
+  selId = layerId;
+  // Collect all layers that move with this one
+  const movers = layers
+    .filter(l => l.type !== 'banner' && (l.id === layerId || (lead.dockGroup && l.dockGroup === lead.dockGroup)))
+    .map(l => ({id:l.id, startX:l.srcX, startY:l.srcY}));
+  drag = { target:'layer', layerId, movers, sx:clientX, sy:clientY, srcPerPxX, srcPerPxY };
+  document.querySelectorAll('#main canvas').forEach(c => c.classList.add('dragging'));
+  rebuildLayerUI();
+  return true;
+}
+
+function startBannerDrag(key, clientX, clientY, srcPerPxX, srcPerPxY) {
+  // Store start positions for ALL views so they all move together
+  const startPositions = {};
+  for (const k of Object.keys(VIEWS)) {
+    startPositions[k] = { 
+      posX: VIEWS[k].posX, 
+      posY: VIEWS[k].posY,
+      // Store the crop rectangle at start for precise calculations
+      crop: computeCrop(VIEWS[k].cW, VIEWS[k].cH, VIEWS[k].posX, VIEWS[k].posY)
+    };
+  }
+  drag = { 
+    target:'bannerCrop', 
+    key, 
+    sx:clientX, 
+    sy:clientY,
+    startPositions, 
+    srcPerPxX, 
+    srcPerPxY 
+  };
+  document.querySelectorAll('#main canvas').forEach(c => c.classList.add('dragging'));
+}
+
+function setupCanvasDrag(canvasId, getCoords) {
+  // getCoords(canvas, clientX, clientY) → {srcX, srcY, srcPerPxX, srcPerPxY, isDrag(key)}
+  const cvs = document.getElementById(canvasId);
+  cvs.addEventListener('mousedown', e => {
+    const r = cvs.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const info = getCoords(cvs, mx, my);
+
+    const hit = hitTest(info.srcX, info.srcY);
+    if (hit) {
+      startLayerDrag(hit.id, e.clientX, e.clientY, info.srcPerPxX, info.srcPerPxY);
+      e.preventDefault();
+    } else if (info.key) {
+      // hit-test crop rect for banner pan
+      const v = VIEWS[info.key];
+      const c = computeCrop(v.cW, v.cH, v.posX, v.posY);
+      // For source canvas: check if inside crop rect
+      if (info.inCropRect || info.key) {
+        startBannerDrag(info.key, e.clientX, e.clientY, info.dsx, info.dsy);
+        e.preventDefault();
+      }
+    }
+  });
+}
+
+// Source canvas
+function setupSourceDrag() {
+  const cvs = document.getElementById('srcc');
+  cvs.addEventListener('mousedown', e => {
+    const r = cvs.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const scX = cvs.width/SRC_W, scY = cvs.height/SRC_H;
+    const srcX = mx/scX, srcY = my/scY;
+
+    // Try layer first
+    const hit = hitTest(srcX, srcY);
+    if (hit) {
+      // Source canvas: 1 display pixel = 1/scX source pixels
+      startLayerDrag(hit.id, e.clientX, e.clientY, 1/scX, 1/scY);
+      e.preventDefault(); return;
+    }
+
+    // Try crop rects
+    for (const key of ['desktop','mobile']) {
+      const v = VIEWS[key];
+      const c = computeCrop(v.cW, v.cH, v.posX, v.posY);
+      const rx=c.x*scX, ry=c.y*scY, rw=c.w*scX, rh=c.h*scY;
+      if (mx>=rx&&mx<=rx+rw&&my>=ry&&my<=ry+rh) {
+        startBannerDrag(key, e.clientX, e.clientY, 1/scX, 1/scY);
+        e.preventDefault(); return;
+      }
+    }
+  });
+}
+
+// Crop canvas
+function setupCropDrag(key) {
+  const isD = key === 'desktop';
+  const cvs = document.getElementById(isD ? 'cc-desk' : 'cc-mob');
+  cvs.addEventListener('mousedown', e => {
+    const r = cvs.getBoundingClientRect();
+    const mx = e.clientX - r.left, my = e.clientY - r.top;
+    const v = VIEWS[key];
+    const c = computeCrop(v.cW, v.cH, v.posX, v.posY);
+    const W = cvs.width, H = cvs.height;
+    
+    // Convert display px → source px
+    const srcX = c.x + (mx * c.w / W);
+    const srcY = c.y + (my * c.h / H);
+    
+    // For layer movement: ensure 1px movement = 1px in source space
+    const layerSrcPerPxX = c.w / W;
+    const layerSrcPerPxY = c.h / H;
+
+    const hit = hitTest(srcX, srcY);
+    if (hit) {
+      startLayerDrag(hit.id, e.clientX, e.clientY, layerSrcPerPxX, layerSrcPerPxY);
+      e.preventDefault(); return;
+    }
+    // Banner pan
+    startBannerDrag(key, e.clientX, e.clientY, layerSrcPerPxX, layerSrcPerPxY);
+    e.preventDefault();
+  });
+}
+
+document.addEventListener('mousemove', e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+
+  if (drag.target === 'layer') {
+    // For layers: use the same conversion regardless of which view started the drag
+    // This ensures 1px mouse movement = 1px source movement across all views
+    const dxSrc = dx * drag.srcPerPxX;
+    const dySrc = dy * drag.srcPerPxY;
+    
+    for (const m of drag.movers) {
+      const l = layers.find(x => x.id === m.id);
+      if (l) {
+        l.srcX = m.startX + dxSrc;
+        l.srcY = m.startY + dySrc;
+        const xyEl = document.getElementById('lxy-' + l.id);
+        if (xyEl) xyEl.textContent = `${Math.round(l.srcX)},${Math.round(l.srcY)}`;
+      }
+    }
+  } else if (drag.target === 'bannerCrop') {
+    // Banner crop pan — convert drag to source pixels, apply to ALL views simultaneously
+    const dxSrc = dx * drag.srcPerPxX;
+    const dySrc = dy * drag.srcPerPxY;
+    
+    for (const [k, startPos] of Object.entries(drag.startPositions)) {
+      const v = VIEWS[k];
+      const startCrop = startPos.crop;
+      
+      // Calculate percentage change based on overlap
+      let dpx = 0, dpy = 0;
+      if (startCrop.ovX > 0) {
+        dpx = -(dxSrc / startCrop.ovX) * 100;
+      }
+      if (startCrop.ovY > 0) {
+        dpy = -(dySrc / startCrop.ovY) * 100;
+      }
+      
+      v.posX = clamp(startPos.posX + dpx, 0, 100);
+      v.posY = clamp(startPos.posY + dpy, 0, 100);
+    }
+  }
+  renderAll();
+});
+
+document.addEventListener('mouseup', () => {
+  if (drag) {
+    // Clear grabbing cursor on all canvases
+    document.querySelectorAll('#main canvas').forEach(c => c.classList.remove('dragging'));
+    drag = null;
+  }
+});
+
+// Cancel drag if user alt-tabs or releases mouse outside window
+window.addEventListener('blur', () => {
+  if (drag) {
+    document.querySelectorAll('#main canvas').forEach(c => c.classList.remove('dragging'));
+    drag = null;
+  }
+});
+
+// ════════════════════════════════════════════════════════════════
+// READOUTS
+// ════════════════════════════════════════════════════════════════
+function resetPos(key) {
+  const v = VIEWS[key]; v.posX=v.defX; v.posY=v.defY; renderAll();
+}
+
+// ════════════════════════════════════════════════════════════════
+// CANVAS SIZING
+// ════════════════════════════════════════════════════════════════
+function resizeCanvases() {
+  const mainH = window.innerHeight - 44; // topbar is 44px
+  const mainW = window.innerWidth - 256; // sidebar is 256px
+  const panelH = Math.floor(mainH / 3);
+  // Fit 32:9 canvas — use whichever axis is more constrained
+  const fromH = Math.floor(panelH * (32/9));
+  const canvasW = Math.min(fromH, mainW);
+  const canvasH = Math.floor(canvasW * (9/32));
+  ['srcc', 'cc-desk', 'cc-mob'].forEach(id => {
+    const cvs = document.getElementById(id);
+    cvs.width = canvasW;
+    cvs.height = canvasH;
+  });
+}
+
+// ════════════════════════════════════════════════════════════════
+// IMAGE LOADING
+// ════════════════════════════════════════════════════════════════
+function loadBanner(input) {
+  const file = input.files[0]; if (!file) return;
+  readImg(file, img => {
+    const bl = bannerLayer();
+    if (bl) { bl.img=img; }
+    else layers.unshift({id:nextId++,name:'Background',type:'banner',visible:true,img,srcX:0,srcY:0,srcW:SRC_W,srcH:SRC_H,dockGroup:null});
+    document.getElementById('upl').style.display = 'none';
+    document.getElementById('srcinfo').textContent = `${img.naturalWidth}×${img.naturalHeight}  ·  ${(img.naturalWidth/img.naturalHeight).toFixed(2)}:1`;
+    rebuildLayerUI(); resizeCanvases(); renderAll();
+  });
+  input.value='';
+}
+
+function loadLayer(input) {
+  for (const file of Array.from(input.files)) {
+    readImg(file, img => {
+      // Natural size capped to source canvas
+      const w = Math.min(img.naturalWidth, SRC_W);
+      const h = Math.round(w * img.naturalHeight / img.naturalWidth);
+      const newLayer = {
+        id:nextId++, name:trimName(file.name), type:'icon', visible:true, img,
+        srcX:Math.round(SRC_W/2 - w/2), srcY:Math.round(SRC_H/2 - h/2),
+        srcW:w, srcH:h, dockGroup:null
+      };
+      buildHitCanvas(newLayer);
+      layers.push(newLayer);
+      rebuildLayerUI(); renderAll();
+    });
+  }
+  input.value='';
+}
+
+function readImg(file, cb) {
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => { cb(img); URL.revokeObjectURL(url); };
+  img.src = url;
+}
+
+// ── Per-layer offscreen hit canvas for alpha-aware picking ────────
+function buildHitCanvas(l) {
+  if (!l.img || l.type === 'banner') return;
+  try {
+    const cvs = document.createElement('canvas');
+    cvs.width = l.img.naturalWidth;
+    cvs.height = l.img.naturalHeight;
+    const ctx = cvs.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(l.img, 0, 0);
+    l._hitCtx = ctx;
+  } catch(e) {
+    l._hitCtx = null; // cross-origin or security error — fall back to bbox
+  }
+}
+
+function trimName(filename) { return filename.replace(/\.[^.]+$/,'').slice(0,22); }
+
+// ════════════════════════════════════════════════════════════════
+// LAYER ORDERING
+// ════════════════════════════════════════════════════════════════
+function moveLayer(id, dir) {
+  // dir: +1 = move higher in render stack (higher array index), -1 = lower
+  const idx = layers.findIndex(l => l.id === id);
+  if (idx < 0) return;
+  const target = idx + dir;
+  // Can't go below the banner (index 0) or above the top
+  if (target <= 0 || target >= layers.length) return;
+  [layers[idx], layers[target]] = [layers[target], layers[idx]];
+  rebuildLayerUI();
+  renderAll();
+}
+
+// ════════════════════════════════════════════════════════════════
+// LAYER UI
+// ════════════════════════════════════════════════════════════════
+function rebuildLayerUI() {
+  const el = document.getElementById('layer-list');
+  el.innerHTML = '';
+  for (let i = layers.length-1; i >= 0; i--) {
+    const l = layers[i];
+    const row = document.createElement('div');
+    row.className = 'lr' + (l.id === selId ? ' sel' : '');
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(l.id === selId));
+    row.setAttribute('tabindex', '0');
+
+    // Banner layer: click triggers background upload
+    if (l.type === 'banner') {
+      row.style.cursor = 'pointer';
+      if (!l.img) row.classList.add('banner-empty');
+      row.title = l.img ? 'Click to replace background image' : 'Click to upload background image';
+      row.onclick = () => { document.getElementById('fi-banner').click(); };
+      row.onkeydown = e => { if (e.key===' '||e.key==='Enter') { e.preventDefault(); document.getElementById('fi-banner').click(); } };
+    } else {
+      row.onclick = () => { selId = l.id; rebuildLayerUI(); renderAll(); };
+      row.onkeydown = e => { if (e.key===' '||e.key==='Enter') { e.preventDefault(); selId=l.id; rebuildLayerUI(); renderAll(); } };
+    }
+
+    // Visibility
+    const vis = document.createElement('div');
+    vis.className = 'lvis' + (l.visible ? ' on' : '');
+    vis.textContent = l.visible ? '●' : '○';
+    vis.title = l.visible ? 'Hide layer' : 'Show layer';
+    vis.setAttribute('role', 'switch');
+    vis.setAttribute('aria-checked', String(l.visible));
+    vis.setAttribute('aria-label', (l.visible ? 'Hide' : 'Show') + ' layer ' + l.name);
+    vis.setAttribute('tabindex', '0');
+    const visToggle = ev => { ev.stopPropagation(); l.visible=!l.visible; rebuildLayerUI(); renderAll(); };
+    vis.onclick = visToggle;
+    vis.onkeydown = ev => { if(ev.key===' '||ev.key==='Enter'){ev.preventDefault();visToggle(ev);} };
+
+    // Thumbnail
+    const th = document.createElement('div'); th.className='lthumb';
+    if (l.img) {
+      const tc = document.createElement('canvas'); tc.width=44; tc.height=34;
+      tc.getContext('2d').drawImage(l.img, 0, 0, 44, 34);
+      th.appendChild(tc);
+    } else { th.textContent = l.type==='banner' ? '⬚' : '⧉'; }
+
+    // Name (click to rename for non-banner; read-only label for banner)
+    const nm = document.createElement('div'); nm.className='lname';
+    if (l.type === 'banner') {
+      const lbl = document.createElement('span');
+      lbl.textContent = l.img ? l.name : '↑ click to upload';
+      lbl.style.color = l.img ? '' : 'var(--b3)';
+      lbl.style.fontSize = '9px';
+      nm.appendChild(lbl);
+    } else {
+      const ni = document.createElement('input');
+      ni.type='text'; ni.value=l.name; ni.title='Click to rename';
+      ni.onclick = ev => ev.stopPropagation();
+      ni.onchange = () => { l.name=ni.value.slice(0,22); };
+      nm.appendChild(ni);
+      // XY readout — updated in-place during drag via id
+      const xy = document.createElement('span');
+      xy.className='lxy'; xy.id='lxy-'+l.id;
+      xy.textContent = `${Math.round(l.srcX)},${Math.round(l.srcY)}`;
+      nm.appendChild(xy);
+    }
+
+    // Dock group dropdown
+    const dockWrap = document.createElement('div');
+    dockWrap.className = 'ldock';
+    const sel = document.createElement('select');
+    sel.title = 'Assign to group';
+    const nullOpt = document.createElement('option');
+    nullOpt.value = ''; nullOpt.textContent = '—';
+    sel.appendChild(nullOpt);
+    for (let g = 1; g <= 10; g++) {
+      const opt = document.createElement('option');
+      opt.value = g; opt.textContent = 'G' + g;
+      if (l.dockGroup === g) opt.selected = true;
+      sel.appendChild(opt);
+    }
+    sel.style.color = l.dockGroup ? DOCK_COLORS[l.dockGroup] : '';
+    sel.onchange = ev => {
+      ev.stopPropagation();
+      l.dockGroup = sel.value ? parseInt(sel.value) : null;
+      sel.style.color = l.dockGroup ? DOCK_COLORS[l.dockGroup] : 'var(--dim)';
+      renderAll();
+    };
+    sel.onclick = ev => ev.stopPropagation();
+    dockWrap.appendChild(sel);
+
+    row.appendChild(vis); row.appendChild(th); row.appendChild(nm); row.appendChild(dockWrap);
+
+    // Up/down sort buttons (not for banner)
+    if (l.type !== 'banner') {
+      const arrayIdx = layers.findIndex(x => x.id === l.id);
+      const mv = document.createElement('div'); mv.className='lmove';
+
+      const btnUp = document.createElement('button');
+      btnUp.textContent = '↑'; btnUp.title = 'Move up in render order';
+      btnUp.setAttribute('aria-label', 'Move layer ' + l.name + ' up');
+      btnUp.disabled = (arrayIdx >= layers.length - 1);
+      btnUp.onclick = ev => { ev.stopPropagation(); moveLayer(l.id, +1); };
+
+      const btnDn = document.createElement('button');
+      btnDn.textContent = '↓'; btnDn.title = 'Move down in render order';
+      btnDn.setAttribute('aria-label', 'Move layer ' + l.name + ' down');
+      btnDn.disabled = (arrayIdx <= 1); // can't go below banner at index 0
+      btnDn.onclick = ev => { ev.stopPropagation(); moveLayer(l.id, -1); };
+
+      mv.appendChild(btnUp); mv.appendChild(btnDn);
+      row.appendChild(mv);
+    }
+
+    // Delete (not for banner)
+    if (l.type !== 'banner') {
+      const del = document.createElement('button'); del.className='ldel'; del.textContent='×';
+      del.setAttribute('aria-label', 'Delete layer ' + l.name);
+      del.title = 'Delete layer';
+      del.onclick = ev => { ev.stopPropagation(); layers=layers.filter(x=>x.id!==l.id); if(selId===l.id)selId=null; rebuildLayerUI(); renderAll(); };
+      row.appendChild(del);
+    }
+
+    el.appendChild(row);
+  }
+}
+
+// ════════════════════════════════════════════════════════════════
+// EXPORT — composite PNG
+// ════════════════════════════════════════════════════════════════
+function exportAll() {
+  const out = document.createElement('canvas');
+  out.width = SRC_W; out.height = SRC_H;
+  const ctx = out.getContext('2d');
+  // transparent background by default
+  for (const l of layers) {
+    if (!l.visible) continue;
+    if (l.type === 'banner' && l.img) {
+      ctx.drawImage(l.img, 0, 0, SRC_W, SRC_H);
+    } else if (l.type === 'icon' && l.img) {
+      ctx.drawImage(l.img, l.srcX, l.srcY, l.srcW, l.srcH);
+    }
+  }
+  const a = document.createElement('a');
+  a.download = `banner-composite-${SRC_W}x${SRC_H}.png`;
+  a.href = out.toDataURL('image/png'); a.click();
+}
+
+// ════════════════════════════════════════════════════════════════
+// EXPORT ZIP — all layers + manifest
+// ════════════════════════════════════════════════════════════════
+async function exportZip() {
+  if (!window.JSZip) { showToast('JSZip not loaded — try again in a moment.'); return; }
+  const zip = new JSZip();
+  const ts = Date.now();
+  const manifest = [];
+
+  for (let i = 0; i < layers.length; i++) {
+    const l = layers[i];
+    const isBanner = l.type === 'banner';
+    const filename = isBanner ? `BG_${ts}.png` : `L${i}_${ts}.png`;
+
+    // Render layer at full 3200×900 with transparency
+    const cvs = document.createElement('canvas');
+    cvs.width = SRC_W; cvs.height = SRC_H;
+    const ctx = cvs.getContext('2d');
+    if (isBanner && l.img) {
+      ctx.drawImage(l.img, 0, 0, SRC_W, SRC_H);
+    } else if (!isBanner && l.img) {
+      ctx.drawImage(l.img, l.srcX, l.srcY, l.srcW, l.srcH);
+    }
+    // Even if no image, we still include it in manifest with empty canvas
+
+    const dataUrl = cvs.toDataURL('image/png');
+    const base64 = dataUrl.split(',')[1];
+    zip.file(filename, base64, { base64: true });
+
+    manifest.push({
+      filename,
+      type: l.type,
+      name: l.name,
+      visible: l.visible,
+      srcX: l.srcX,
+      srcY: l.srcY,
+      srcW: l.srcW,
+      srcH: l.srcH,
+      dockGroup: l.dockGroup
+    });
+  }
+
+  zip.file('manifest.json', JSON.stringify(manifest, null, 2));
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const a = document.createElement('a');
+  a.download = `banner-layers-${ts}.zip`;
+  a.href = URL.createObjectURL(blob);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+// ════════════════════════════════════════════════════════════════
+// IMPORT ZIP — restore layers from manifest
+// ════════════════════════════════════════════════════════════════
+async function importZip(input) {
+  const file = input.files[0]; if (!file) return;
+  input.value = '';
+  if (!window.JSZip) { showToast('JSZip not loaded yet.'); return; }
+
+  const zip = await JSZip.loadAsync(file);
+
+  // Try manifest first
+  const manifestFile = zip.file('manifest.json');
+  if (manifestFile) {
+    const json = await manifestFile.async('string');
+    const manifest = JSON.parse(json);
+
+    const newLayers = [];
+    for (const entry of manifest) {
+      const pngFile = zip.file(entry.filename);
+      let img = null;
+      if (pngFile) {
+        const blob = await pngFile.async('blob');
+        img = await loadImgFromBlob(blob);
+      }
+      newLayers.push({
+        id: nextId++,
+        name: entry.name,
+        type: entry.type,
+        visible: entry.visible,
+        img,
+        srcX: entry.srcX, srcY: entry.srcY,
+        srcW: entry.srcW, srcH: entry.srcH,
+        dockGroup: entry.dockGroup
+      });
+    }
+    layers = newLayers;
+
+  } else {
+    // No manifest — fallback: load all PNGs, first BG_ = banner, rest = icon layers
+    const pngFiles = Object.values(zip.files).filter(f => !f.dir && f.name.match(/\.png$/i));
+    pngFiles.sort((a, b) => a.name.localeCompare(b.name));
+    const newLayers = [];
+    let layerIdx = 1;
+    for (const pngFile of pngFiles) {
+      const blob = await pngFile.async('blob');
+      const img = await loadImgFromBlob(blob);
+      const isBanner = pngFile.name.startsWith('BG_');
+      newLayers.push({
+        id: nextId++,
+        name: isBanner ? 'Background' : (pngFile.name.replace(/\.png$/i,'').replace(/_\d+$/,'')),
+        type: isBanner ? 'banner' : 'icon',
+        visible: true, img,
+        srcX: 0, srcY: 0,
+        srcW: isBanner ? SRC_W : img.naturalWidth,
+        srcH: isBanner ? SRC_H : img.naturalHeight,
+        dockGroup: null
+      });
+      if (!isBanner) layerIdx++;
+    }
+    // Ensure banner is first
+    newLayers.sort((a, b) => (a.type === 'banner' ? -1 : 1));
+    layers = newLayers;
+  }
+
+  // Build hit canvases for alpha-accurate picking
+  layers.filter(l => l.type !== 'banner').forEach(buildHitCanvas);
+
+  // Update UI
+  const bl = layers.find(l => l.type === 'banner');
+  if (bl?.img) {
+    document.getElementById('upl').style.display = 'none';
+    document.getElementById('srcinfo').textContent =
+      `${bl.img.naturalWidth}×${bl.img.naturalHeight}  ·  ${(bl.img.naturalWidth/bl.img.naturalHeight).toFixed(2)}:1`;
+  }
+  rebuildLayerUI(); resizeCanvases(); renderAll();
+}
+
+function loadImgFromBlob(blob) {
+  return new Promise(res => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.src = url;
+  });
+}
+
+// ════════════════════════════════════════════════════════════════
+// OVERLAY TOGGLES
+// ════════════════════════════════════════════════════════════════
+function togOpt(key) {
+  OPTS[key] = !OPTS[key];
+  const el = document.getElementById('tog-'+key);
+  el.classList.toggle('on', OPTS[key]);
+  el.setAttribute('aria-checked', String(OPTS[key]));
+  renderAll();
+}
+
+// ════════════════════════════════════════════════════════════════
+// TOAST
+// ════════════════════════════════════════════════════════════════
+function showToast(msg, dur=2600) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t);
+  requestAnimationFrame(() => { requestAnimationFrame(() => t.classList.add('show')); });
+  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, dur);
+}
+
+// ════════════════════════════════════════════════════════════════
+// DRAG & DROP
+// ════════════════════════════════════════════════════════════════
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  const files = Array.from(e.dataTransfer?.files || []).filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  if (!bannerLayer()?.img) {
+    // First file = banner, rest = layers
+    const fi = document.getElementById('fi-banner');
+    const dt = new DataTransfer(); dt.items.add(files[0]); fi.files = dt.files;
+    loadBanner(fi);
+    if (files.length > 1) {
+      const fi2 = document.getElementById('fi-layer');
+      const dt2 = new DataTransfer(); files.slice(1).forEach(f => dt2.items.add(f)); fi2.files = dt2.files;
+      loadLayer(fi2);
+    }
+  } else {
+    const fi = document.getElementById('fi-layer');
+    const dt = new DataTransfer(); files.forEach(f => dt.items.add(f)); fi.files = dt.files;
+    loadLayer(fi);
+  }
+});
+
+function toggleHowTo() {
+  const body = document.getElementById('howto-body');
+  const arrow = document.getElementById('howto-arrow');
+  const ph = document.getElementById('howto-ph');
+  const open = body.style.display === 'none';
+  body.style.display = open ? 'block' : 'none';
+  arrow.textContent = open ? '▲' : '▼';
+  ph.setAttribute('aria-expanded', String(open));
+}
+
+// ════════════════════════════════════════════════════════════════
+// HELPERS
+// ════════════════════════════════════════════════════════════════
+function clamp(v,a,b){ return Math.max(a, Math.min(b,v)); }
+
+function checker(ctx,w,h,c1,c2) {
+  const sz=12;
+  for(let y=0;y<h;y+=sz) for(let x=0;x<w;x+=sz){
+    ctx.fillStyle=((Math.floor(x/sz)+Math.floor(y/sz))%2===0)?c1:c2; ctx.fillRect(x,y,sz,sz);
+  }
+}
+
+function corners(ctx,x,y,w,h,col,s) {
+  ctx.strokeStyle=col; ctx.lineWidth=2;
+  [[x,y+s,x,y,x+s,y],[x+w-s,y,x+w,y,x+w,y+s],
+   [x,y+h-s,x,y+h,x+s,y+h],[x+w-s,y+h,x+w,y+h,x+w,y+h-s]]
+  .forEach(([ax,ay,bx,by,cx,cy])=>{ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.lineTo(cx,cy);ctx.stroke()});
+}
+
+function iconZone(ctx,x,y,w,h,hint) {
+  ctx.save();
+  const lineCol = hint==='mobile' ? 'rgba(255,112,64,.6)' : 'rgba(255,255,255,.22)';
+  ctx.fillStyle='rgba(0,0,0,.38)'; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle=lineCol; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+  ctx.strokeRect(x+.5,y+.5,w-1,h-1); ctx.setLineDash([]);
+  ctx.strokeStyle='rgba(255,255,255,.1)';
+  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+w,y+h); ctx.moveTo(x+w,y); ctx.lineTo(x,y+h); ctx.stroke();
+  ctx.restore();
+}
+
+function placeholder(ctx,x,y,w,h) {
+  ctx.save();
+  const g=ctx.createLinearGradient(x,y,x+w,y+h);
+  g.addColorStop(0,'#3a3a48'); g.addColorStop(1,'#22222c');
+  ctx.fillStyle=g; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#505060'; ctx.lineWidth=1; ctx.setLineDash([3,3]);
+  ctx.strokeRect(x+.5,y+.5,w-1,h-1); ctx.setLineDash([]);
+  ctx.strokeStyle='#404050';
+  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x+w,y+h); ctx.moveTo(x+w,y); ctx.lineTo(x,y+h); ctx.stroke();
+  ctx.restore();
+}
+
+// ════════════════════════════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════════════════════════════
+window.addEventListener('load', () => {
+  // Seed the banner layer slot
+  layers.push({id:nextId++,name:'Background',type:'banner',visible:true,img:null,srcX:0,srcY:0,srcW:SRC_W,srcH:SRC_H,dockGroup:null});
+  rebuildLayerUI();
+  resizeCanvases();
+  setupSourceDrag();
+  setupCropDrag('desktop');
+  setupCropDrag('mobile');
+  renderAll();
+  window.addEventListener('resize', () => { resizeCanvases(); renderAll(); });
+});
+</script>
+</body>
+</html>
